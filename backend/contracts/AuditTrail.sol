@@ -3,33 +3,27 @@ pragma solidity ^0.8.20;
 
 /**
  * @title AuditTrail
- * @dev This contract stores immutable audit logs for documents.
- * It links a document's SHA-256 hash to a creation event and subsequent access events.
+ * @dev This contract stores immutable audit logs for document redaction events.
  */
 contract AuditTrail {
     
-    // --- State Variables ---
-
     address public owner;
 
     struct DocumentLog {
-        string fileHash;      // The SHA-256 hash of the redacted document
-        address user;         // The wallet address of the user who saved it
-        uint256 timestamp;    // The block timestamp of the creation event
+        string fileHash;
+        address user;
+        uint256 timestamp;
     }
 
-    struct AccessLog {
-        address accessor;     // The wallet address of the user who accessed it
-        uint256 timestamp;    // The block timestamp of the access event
+    // RENAMED: This struct now specifically represents a redaction event.
+    struct RedactionLog {
+        address redactor;
+        uint256 timestamp;
     }
 
-    // Mapping: fileHash => DocumentLog (to store the initial creation record)
     mapping(string => DocumentLog) public documentRecords;
-
-    // Mapping: fileHash => AccessLog[] (to store the history of all accesses)
-    mapping(string => AccessLog[]) public accessHistory;
-
-    // --- Events ---
+    // RENAMED: This mapping now stores the history of redaction events.
+    mapping(string => RedactionLog[]) public redactionHistory;
 
     event DocumentCreated(
         string indexed fileHash,
@@ -37,78 +31,56 @@ contract AuditTrail {
         uint256 timestamp
     );
 
-    event DocumentAccessed(
+    // RENAMED: This event is now more specific.
+    event DocumentRedacted(
         string indexed fileHash,
-        address indexed accessor,
+        address indexed redactor,
         uint256 timestamp
     );
-
-    // --- Modifiers ---
 
     modifier onlyOwner() {
         require(msg.sender == owner, "AuditTrail: Caller is not the owner");
         _;
     }
 
-    // --- Constructor ---
-
     constructor() {
-        owner = msg.sender; // The account that deploys the contract is the owner
+        owner = msg.sender;
     }
 
-    // --- Functions ---
-
-    /**
-     * @dev Records the creation of a new, redacted document.
-     * Only one record can be created per file hash.
-     * @param _fileHash The SHA-256 hash of the redacted document.
-     * @param _user The address of the user saving the document.
-     */
     function logNewDocument(string memory _fileHash, address _user) external onlyOwner {
-        // Ensure this document hash hasn't been logged before
         require(documentRecords[_fileHash].timestamp == 0, "AuditTrail: Document hash already exists");
-
         documentRecords[_fileHash] = DocumentLog({
             fileHash: _fileHash,
             user: _user,
             timestamp: block.timestamp
         });
-
         emit DocumentCreated(_fileHash, _user, block.timestamp);
     }
 
     /**
-     * @dev Records an access event for an existing document.
-     * @param _fileHash The SHA-256 hash of the document being accessed.
-     * @param _accessor The address of the user accessing the document.
+     * @dev RENAMED: Records a redaction event for an existing document.
+     * @param _fileHash The SHA-256 hash of the ORIGINAL document being redacted.
+     * @param _redactor The address of the user performing the redaction.
      */
-    function logAccess(string memory _fileHash, address _accessor) external onlyOwner {
-        // Ensure the document exists before logging an access event
+    function logRedaction(string memory _fileHash, address _redactor) external onlyOwner {
         require(documentRecords[_fileHash].timestamp != 0, "AuditTrail: Document does not exist");
-
-        accessHistory[_fileHash].push(AccessLog({
-            accessor: _accessor,
+        redactionHistory[_fileHash].push(RedactionLog({
+            redactor: _redactor,
             timestamp: block.timestamp
         }));
-
-        emit DocumentAccessed(_fileHash, _accessor, block.timestamp);
+        emit DocumentRedacted(_fileHash, _redactor, block.timestamp);
     }
 
-    /**
-     * @dev Retrieves the initial creation log for a document.
-     * @param _fileHash The hash of the document to verify.
-     * @return The DocumentLog struct containing the original hash, user, and timestamp.
-     */
     function getDocumentRecord(string memory _fileHash) external view returns (DocumentLog memory) {
         return documentRecords[_fileHash];
     }
 
     /**
-     * @dev Retrieves the complete access history for a document.
-     * @param _fileHash The hash of the document.
-     * @return An array of AccessLog structs.
+     * @dev RENAMED: Retrieves the complete redaction history for a document.
+     * @param _fileHash The hash of the original document.
+     * @return An array of RedactionLog structs.
      */
-    function getAccessHistory(string memory _fileHash) external view returns (AccessLog[] memory) {
-        return accessHistory[_fileHash];
+    function getRedactionHistory(string memory _fileHash) external view returns (RedactionLog[] memory) {
+        return redactionHistory[_fileHash];
     }
 }

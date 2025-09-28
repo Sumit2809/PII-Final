@@ -20,8 +20,7 @@ const documentSchema = new mongoose.Schema({
   isSaved: { type: Boolean, default: false },
   blockchainTransactionId: { type: String },
 
-  // --- NEW AUTO-DELETE FIELD ---
-  // This field will hold the timestamp for when the document should expire.
+  // Auto-delete field
   expireAt: {
     type: Date,
     default: () => new Date(Date.now() + 5 * 60 * 1000), // Default to 5 minutes from creation
@@ -34,12 +33,10 @@ const documentSchema = new mongoose.Schema({
   }],
 
 }, {
-  timestamps: true, // Adds createdAt and updatedAt
+  timestamps: true,
 });
 
-// --- NEW TTL INDEX ---
-// This tells MongoDB to automatically delete documents from this collection
-// when the 'expireAt' time is reached. This index enables the auto-delete feature.
+// TTL index for auto-deletion
 documentSchema.index({ "expireAt": 1 }, { expireAfterSeconds: 0 });
 
 const Document = mongoose.model('Document', documentSchema);

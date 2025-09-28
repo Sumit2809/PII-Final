@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
+
+// Import all the necessary components
 import FileUpload from '../components/FileUpload';
 import DocumentList from '../components/DocumentList';
 import PiiViewer from '../components/PiiViewer';
@@ -10,9 +12,13 @@ const DashboardPage = () => {
   const [documents, setDocuments] = useState([]);
   const [selectedDoc, setSelectedDoc] = useState(null);
   const [piiToRedact, setPiiToRedact] = useState(new Set());
-  const [loadingAction, setLoadingAction] = useState(null); // Changed from boolean to string/null
+  const [loadingAction, setLoadingAction] = useState(null);
   const [error, setError] = useState('');
   const [modalContent, setModalContent] = useState(null);
+  const [redactionOptions, setRedactionOptions] = useState({
+    mode: 'black',
+    partial: false,
+  });
 
   // --- DATA FETCHING ---
   const fetchDocuments = async () => {
@@ -46,20 +52,28 @@ const DashboardPage = () => {
     setPiiToRedact(new Set());
   };
 
-  const handlePiiSelectionChange = (label) => {
+  const handlePiiSelectionChange = (index) => {
     const newSet = new Set(piiToRedact);
-    if (newSet.has(label)) {
-      newSet.delete(label);
+    if (newSet.has(index)) {
+      newSet.delete(index);
     } else {
-      newSet.add(label);
+      newSet.add(index);
     }
     setPiiToRedact(newSet);
+  };
+
+  const handleRedactionOptionsChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    setRedactionOptions(prevOptions => ({
+      ...prevOptions,
+      [name]: type === 'checkbox' ? checked : value,
+    }));
   };
 
   const handleDeleteDocument = async (docId) => {
     if (window.confirm('Are you sure you want to permanently delete this document?')) {
       try {
-        setLoadingAction('delete'); // Set specific loading state
+        setLoadingAction('delete');
         setError('');
         await api.delete(`/documents/${docId}`);
         setDocuments(prevDocs => prevDocs.filter(doc => doc._id !== docId));
@@ -69,12 +83,12 @@ const DashboardPage = () => {
       } catch (err) {
         setError('Failed to delete the document.');
       } finally {
-        setLoadingAction(null); // Clear loading state
+        setLoadingAction(null);
       }
     }
   };
 
-  // --- API INTERACTION LOGIC (Updated with specific loading states) ---
+  // --- API INTERACTION LOGIC ---
 
   const handleDetect = async () => {
     if (!selectedDoc) return;
@@ -97,23 +111,34 @@ const DashboardPage = () => {
     setLoadingAction('redact');
     setError('');
     try {
-        const labelsToRedact = Array.from(piiToRedact);
-        const response = await api.post(`/process/redact/${selectedDoc._id}`, 
-            { labels: labelsToRedact },
-            { responseType: 'blob' }
-        );
-        const url = window.URL.createObjectURL(new Blob([response.data]));
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', `redacted-${selectedDoc.filename}`);
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode.removeChild(link);
-        window.URL.revokeObjectURL(url);
+      const selectedIndices = Array.from(piiToRedact);
+      const entitiesToRedact = selectedDoc.detectedPii.filter((_, index) => selectedIndices.includes(index));
+      const response = await api.post(`/process/redact/${selectedDoc._id}`, 
+        { 
+          entities: entitiesToRedact,
+          mode: redactionOptions.mode,
+          partial: redactionOptions.partial,
+        },
+        { responseType: 'blob' }
+      );
+      
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `redacted-${selectedDoc.filename}`);
+      document.body.appendChild(link);
+      link.click();
+      link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      if (selectedDoc.isSaved) {
+        await handleGetLogs(true); // Auto-refresh logs after redaction
+      }
+
     } catch (err) {
-        setError('Redaction failed. Please try again.');
+      setError('Redaction failed. Please try again.');
     } finally {
-        setLoadingAction(null);
+      setLoadingAction(null);
     }
   };
 
@@ -122,17 +147,17 @@ const DashboardPage = () => {
     setLoadingAction('save');
     setError('');
     try {
-        const { data } = await api.post(`/process/save/${selectedDoc._id}`);
-        setModalContent({
-            title: "Save Successful",
-            content: <p>Original document's hash has been permanently logged to the blockchain. <br/> <b>Transaction ID:</b> <span className="font-mono break-all text-sm">{data.transactionId}</span></p>
-        });
-        fetchDocuments(); 
-        setSelectedDoc(prev => ({...prev, isSaved: true}));
+      const { data } = await api.post(`/process/save/${selectedDoc._id}`);
+      setModalContent({
+        title: "Save Successful",
+        content: <p>Original document's hash has been permanently logged to the blockchain. <br/> <b>Transaction ID:</b> <span className="font-mono break-all text-sm">{data.transactionId}</span></p>
+      });
+      fetchDocuments(); 
+      setSelectedDoc(prev => ({...prev, isSaved: true}));
     } catch (err) {
-        setError(err.response?.data?.message || 'Failed to save and log document.');
+      setError(err.response?.data?.message || 'Failed to save and log document.');
     } finally {
-        setLoadingAction(null);
+      setLoadingAction(null);
     }
   };
 
@@ -141,35 +166,38 @@ const DashboardPage = () => {
     setLoadingAction('verify');
     setError('');
     try {
-        const { data } = await api.get(`/process/verify/${selectedDoc._id}`);
-        setModalContent({
-            title: "Integrity Verification Result",
-            content: ( <div className="space-y-3"> <p className={`font-bold text-xl ${data.integrity ? 'text-green-600' : 'text-red-600'}`}>{data.message}</p> <p className="mt-4 text-xs font-mono break-all bg-gray-100 p-2 rounded"><b>On-Chain Hash (Original):</b> {data.onChainHash}</p> <p className="mt-2 text-xs font-mono break-all bg-gray-100 p-2 rounded"><b>Current Hash (Original):</b> {data.currentHash}</p> </div> )
-        });
+      const { data } = await api.get(`/process/verify/${selectedDoc._id}`);
+      setModalContent({
+        title: "Integrity Verification Result",
+        content: ( <div className="space-y-3"> <p className={`font-bold text-xl ${data.integrity ? 'text-green-600' : 'text-red-600'}`}>{data.message}</p> <p className="mt-4 text-xs font-mono break-all bg-gray-100 p-2 rounded"><b>On-Chain Hash (Original):</b> {data.onChainHash}</p> <p className="mt-2 text-xs font-mono break-all bg-gray-100 p-2 rounded"><b>Current Hash (Original):</b> {data.currentHash}</p> </div> )
+      });
     } catch (err) {
-        setError(err.response?.data?.message || 'Verification failed.');
+      setError(err.response?.data?.message || 'Verification failed.');
     } finally {
-        setLoadingAction(null);
+      setLoadingAction(null);
     }
   };
 
-  const handleGetLogs = async () => {
+  const handleGetLogs = async (isRefresh = false) => {
     if (!selectedDoc) return;
     setLoadingAction('logs');
     setError('');
     try {
-        const { data } = await api.get(`/process/logs/${selectedDoc._id}`);
+      const { data } = await api.get(`/process/logs/${selectedDoc._id}`);
+      if (!isRefresh) {
         setModalContent({
-            title: "Blockchain Access Logs",
-            content: ( <div className="space-y-2 text-sm"> <p className="pb-2 mb-2 border-b">A new access event for the original document has been logged. <br/><b>Tx ID:</b> <span className="font-mono break-all">{data.message.split(': ')[1]}</span></p> <h4 className="font-bold pt-2">Complete On-Chain History:</h4> {data.history.length > 0 ? ( <ul className="list-disc pl-5 font-mono text-xs max-h-60 overflow-y-auto"> {data.history.map((log, i) => ( <li key={i}>Accessed by {log.accessor} on {new Date(log.timestamp).toLocaleString()}</li> ))} </ul> ) : <p>No previous access logs found.</p>} </div> )
+            title: "Blockchain Redaction History",
+            content: ( <div className="space-y-2 text-sm"> <h4 className="font-bold">Complete On-Chain History:</h4> {data.history && data.history.length > 0 ? ( <ul className="list-disc pl-5 font-mono text-xs max-h-60 overflow-y-auto"> {data.history.map((log, i) => ( <li key={i}>Redacted by {log.redactor} on {new Date(log.timestamp).toLocaleString()}</li> ))} </ul> ) : <p>No redaction events have been logged for this document yet.</p>} </div> )
         });
+      }
     } catch (err) {
-        setError(err.response?.data?.message || 'Failed to fetch access logs.');
+      setError(err.response?.data?.message || 'Failed to fetch redaction history.');
     } finally {
-        setLoadingAction(null);
+      setLoadingAction(null);
     }
   };
 
+  // --- JSX RENDER ---
   return (
     <div className="container mx-auto p-4 md:p-6">
       {modalContent && <Modal title={modalContent.title} content={modalContent.content} onClose={() => setModalContent(null)} />}
@@ -196,11 +224,13 @@ const DashboardPage = () => {
           document={selectedDoc}
           piiToRedact={piiToRedact}
           onPiiSelectionChange={handlePiiSelectionChange}
+          redactionOptions={redactionOptions}
+          onRedactionOptionsChange={handleRedactionOptionsChange}
           onDetect={handleDetect}
           onRedact={handleRedact}
           onSave={handleSave}
           onVerify={handleVerify}
-          onGetLogs={handleGetLogs}
+          onGetLogs={() => handleGetLogs(false)}
           loadingAction={loadingAction}
         />
       </div>
